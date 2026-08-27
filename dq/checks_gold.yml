@@ -1,0 +1,197 @@
+# Gold data quality checks.
+#
+# These are the model's contracts with its consumers. Almost all of them are
+# hard failures, because a star schema that quietly violates referential
+# integrity or additivity produces numbers that look completely reasonable and
+# are wrong.
+
+layer: gold
+
+tables:
+  - name: dim_drug
+    checks:
+      - id: DQ07
+        name: exactly one current row per product_ndc
+        check: sql
+        type_label: uniqueness
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT product_ndc, COUNT(*) AS current_rows
+          FROM   gold_dim_drug
+          WHERE  is_current = true
+          GROUP BY product_ndc
+          HAVING COUNT(*) > 1
+        views: [gold_dim_drug]
+        # An SCD2 implementation without this assertion is not finished.
+
+      - id: DQ08
+        name: no overlapping validity periods
+        check: sql
+        type_label: consistency
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT a.product_ndc, a.valid_from AS a_from, a.valid_to AS a_to,
+                 b.valid_from AS b_from, b.valid_to AS b_to
+          FROM   gold_dim_drug a
+          JOIN   gold_dim_drug b
+            ON   a.product_ndc = b.product_ndc
+           AND   a.drug_key <> b.drug_key
+          WHERE  a.valid_from < b.valid_to
+            AND  b.valid_from < a.valid_to
+            AND  a.drug_key <> -1
+        views: [gold_dim_drug]
+        # Intervals are half-open, [valid_from, valid_to), so two versions
+        # overlap exactly when each starts before the other ends. This is the
+        # half of the SCD2 contract that catches a bad merge rather than a bad
+        # flag.
+
+      - id: DQ14
+        name: unknown member present
+        check: sql
+        type_label: consistency
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT 1 AS missing_unknown_member
+          FROM   (SELECT COUNT(*) AS n FROM gold_dim_drug WHERE drug_key = -1)
+          WHERE  n = 0
+        views: [gold_dim_drug]
+        # Without the -1 member, DQ09 below cannot be a hard rule: unmatched
+        # facts would have nowhere valid to point.
+
+  - name: fact_adverse_event_drug
+    checks:
+      - id: DQ09
+        name: every drug_key resolves to a dimension row
+        check: sql
+        type_label: referential integrity
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT f.caseid, f.drug_seq, f.drug_key
+          FROM   gold_fact_adverse_event_drug f
+          LEFT   JOIN gold_dim_drug d ON f.drug_key = d.drug_key
+          WHERE  d.drug_key IS NULL
+        views: [gold_fact_adverse_event_drug, gold_dim_drug]
+        # Enforceable as zero only because unmatched names resolve to -1 rather
+        # than being dropped.
+
+      - id: DQ06
+        name: foreign keys never null
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [drug_key, date_key, caseid, drug_seq]
+        key_columns: [caseid, drug_seq]
+
+      - id: DQ09b
+        name: every date_key resolves to a dimension row
+        check: sql
+        type_label: referential integrity
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT f.caseid, f.drug_seq, f.date_key
+          FROM   gold_fact_adverse_event_drug f
+          LEFT   JOIN gold_dim_date d ON f.date_key = d.date_key
+          WHERE  d.date_key IS NULL
+        views: [gold_fact_adverse_event_drug, gold_dim_date]
+        # Added after the fact. DQ09 checked drug_key and I never wrote the
+        # equivalent for date_key, so a dim_date that started at 2010 while the
+        # data reaches back to 1968 passed every Spark check I had. dbt's
+        # generic relationships test caught it. Two implementations of the same
+        # model disagreeing is exactly the failure mode worth paying for.
+
+      - id: DQ11
+        name: drug name match rate by row volume
+        check: min_rate
+        type_label: validity
+        severity: warn
+        expression: "drug_key <> -1"
+        min_pct: 50.0
+
+      - id: DQ15
+        name: fact grain is one row per case per drug sequence
+        check: unique
+        severity: fail
+        threshold: 0
+        columns: [caseid, drug_seq]
+        # The grain statement, asserted rather than asserted-in-a-doc.
+
+  - name: agg_adverse_event_month
+    checks:
+      - id: DQ10
+        name: aggregate reconciles exactly to the fact
+        check: sql
+        type_label: reconciliation
+        severity: fail
+        threshold: 0
+        fail_query: |
+          WITH agg AS (
+            SELECT SUM(event_count) AS n FROM gold_agg_adverse_event_month
+          ),
+          fct AS (
+            SELECT COUNT(*) AS n
+            FROM   gold_fact_adverse_event_drug
+            WHERE  event_date_precision IN ('day','month')
+          )
+          SELECT agg.n AS aggregate_sum, fct.n AS fact_rows
+          FROM   agg CROSS JOIN fct
+          WHERE  agg.n <> fct.n
+        views: [gold_agg_adverse_event_month, gold_fact_adverse_event_drug]
+        # No tolerance, deliberately. The measures are pure counts and sums, so
+        # the aggregate is either exactly right or it is broken. A percentage
+        # tolerance here would just be a way of not finding out.
+
+      - id: DQ10b
+        name: monthly rollup to quarter equals direct fact count
+        check: sql
+        type_label: reconciliation
+        severity: fail
+        threshold: 0
+        fail_query: |
+          WITH by_q_agg AS (
+            SELECT SUBSTR(event_month, 1, 4) AS yr, SUM(event_count) AS n
+            FROM   gold_agg_adverse_event_month
+            WHERE  event_month <> 'unknown'
+            GROUP BY SUBSTR(event_month, 1, 4)
+          ),
+          by_q_fact AS (
+            SELECT SUBSTR(event_month, 1, 4) AS yr, COUNT(*) AS n
+            FROM   gold_fact_adverse_event_drug
+            WHERE  event_date_precision IN ('day','month')
+              AND  event_month <> 'unknown'
+            GROUP BY SUBSTR(event_month, 1, 4)
+          )
+          SELECT a.yr, a.n AS agg_n, f.n AS fact_n
+          FROM   by_q_agg a FULL OUTER JOIN by_q_fact f ON a.yr = f.yr
+          WHERE  COALESCE(a.n, -1) <> COALESCE(f.n, -1)
+        views: [gold_agg_adverse_event_month, gold_fact_adverse_event_drug]
+        # This is the property that makes the aggregate worth having: rolling
+        # months up is SUM() and never needs to touch the fact table. Asserting
+        # the total matches is not enough - it could match while individual
+        # years are wrong in offsetting directions.
+
+  - name: fact_prescriber_drug_year
+    checks:
+      - id: DQ09
+        name: every prescriber_key resolves
+        check: sql
+        type_label: referential integrity
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT f.prscrbr_npi, f.prescriber_key
+          FROM   gold_fact_prescriber_drug_year f
+          LEFT   JOIN gold_dim_prescriber d ON f.prescriber_key = d.prescriber_key
+          WHERE  d.prescriber_key IS NULL
+        views: [gold_fact_prescriber_drug_year, gold_dim_prescriber]
+
+      - id: DQ15
+        name: fact grain is one row per prescriber per drug per year
+        check: unique
+        severity: fail
+        threshold: 0
+        columns: [prscrbr_npi, brnd_name, gnrc_name, data_year]

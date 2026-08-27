@@ -1,0 +1,126 @@
+# Silver data quality checks.
+#
+# Silver is where the contracts live. Bronze promises only that it kept what
+# arrived; silver promises that the data means what the model says it means, so
+# these are mostly hard failures.
+
+layer: silver
+
+tables:
+  - name: faers_demo
+    checks:
+      - id: DQ03
+        name: caseid unique after deduplication
+        check: unique
+        severity: fail
+        threshold: 0
+        columns: [caseid]
+        # The deduplication contract. If this fires, the latest-version logic is
+        # wrong and every event count downstream is inflated.
+
+      - id: DQ03b
+        name: no surviving caseid/caseversion ties
+        check: unique
+        severity: fail
+        threshold: 0
+        columns: [caseid, caseversion]
+        # The tie case is real: FDA republishes, so the same caseid at the same
+        # caseversion can appear in two quarters. latest_per_case breaks the tie
+        # deterministically; this asserts the tiebreak actually worked.
+
+      - id: DQ06
+        name: keys and event month present
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [caseid, primaryid, event_month]
+        key_columns: [caseid]
+
+      - id: DQ11
+        name: event dates resolve to a usable precision
+        check: min_rate
+        type_label: validity
+        severity: warn
+        expression: "event_date_precision IN ('day','month')"
+        min_pct: 80.0
+        # Warn, not fail. A year-precision date is not an error, it is a
+        # reporter who did not know the month. The monthly aggregate excludes
+        # them and reports the excluded share; this rule just makes a sudden
+        # change in that share visible.
+
+      - id: DQ13
+        name: no deleted cases survive
+        check: sql
+        type_label: consistency
+        severity: fail
+        threshold: 0
+        fail_query: |
+          SELECT d.caseid
+          FROM   silver_faers_demo d
+          JOIN   (SELECT DISTINCT CAST(caseid AS BIGINT) AS caseid
+                  FROM bronze_faers_delete) x
+            ON   d.caseid = x.caseid
+        views: [silver_faers_demo, bronze_faers_delete]
+        # Keeping the latest version of a case FDA has withdrawn is confidently
+        # wrong in a way no uniqueness check catches: the row is well formed, it
+        # just should not be there.
+
+  - name: faers_drug
+    checks:
+      - id: DQ06
+        name: business keys present
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [primaryid, caseid, drug_seq]
+        key_columns: [primaryid, drug_seq]
+
+  - name: drug_name_map
+    checks:
+      - id: DQ04
+        name: drug name match rate holds up by row volume
+        check: min_rate
+        type_label: conformance
+        severity: warn
+        expression: "product_ndc IS NOT NULL"
+        min_pct: 50.0
+        # The floor is set from the first clean run rather than from an
+        # aspiration. Its job is to detect reference data drift - a sudden drop
+        # means the NDC snapshot moved under me, not that the world changed.
+
+  - name: partd_prescriber_drug
+    scope_column: _data_year
+    checks:
+      - id: DQ06
+        name: business keys present
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [prscrbr_npi, brnd_name, gnrc_name]
+        key_columns: [prscrbr_npi]
+        exempt: [tot_benes, ge65_tot_benes]
+
+      - id: DQ05
+        name: row count within 20 percent of the prior year
+        check: sql
+        type_label: volume
+        severity: warn
+        threshold: 0
+        fail_query: |
+          WITH per_year AS (
+            SELECT _data_year AS yr, COUNT(*) AS n
+            FROM   silver_partd_prescriber_drug
+            GROUP BY _data_year
+          ),
+          compared AS (
+            SELECT a.yr,
+                   a.n                                   AS n_this,
+                   b.n                                   AS n_prior,
+                   ABS(a.n - b.n) / CAST(b.n AS DOUBLE)  AS variance
+            FROM   per_year a
+            JOIN   per_year b ON CAST(a.yr AS INT) = CAST(b.yr AS INT) + 1
+          )
+          SELECT * FROM compared WHERE variance > 0.20
+        views: [silver_partd_prescriber_drug]
+        # Detects a partial load. Needs two data years to say anything at all,
+        # which is why DY2023 was pulled alongside DY2024.

@@ -1,0 +1,33 @@
+# Local profile. Committed deliberately: it contains no secrets, only paths
+# derived from $HOME, and a reviewer being able to see how the connection is
+# configured is worth more than the convention of hiding it.
+#
+# dbt-duckdb rather than dbt-spark over Thrift. The Thrift route needs a
+# long-running server and metastore registration for every silver path, and
+# DuckDB's delta extension reads the same Delta transaction logs directly with
+# none of that. The modelling, testing, documentation and lineage - which is
+# what this layer is actually for - are identical either way.
+pharma_lakehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('LAKEHOUSE_ROOT', '/home/nirav/pharma-data') }}/dbt/pharma.duckdb"
+      threads: 1
+      extensions:
+        - delta
+      settings:
+        # temp_directory is deliberately NOT set here. dbt-duckdb applies
+        # `settings` on every connection it opens, and DuckDB refuses to switch
+        # its temp directory once one has been used - with threads > 1 that is
+        # an immediate "Cannot switch temporary directory" error. DuckDB spills
+        # next to the database file by default, which is already on ext4.
+        # Tuned for a 10 GB WSL box shared with nothing else at build time.
+        # Four threads over 54M prescriber rows exhausted the limit before
+        # DuckDB could spill; two threads with a lower ceiling spills earlier
+        # and finishes. Slower, and it completes, which is the trade I want.
+        memory_limit: '6GB'
+        max_temp_directory_size: '40GB'
+        # Insertion order is meaningless for these models and preserving it
+        # forces DuckDB to hold far more in memory during large joins.
+        preserve_insertion_order: 'false'

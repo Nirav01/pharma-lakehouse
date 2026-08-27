@@ -1,0 +1,259 @@
+# Questions I want to be able to answer
+
+I am writing these as I build rather than afterwards. The point of this project
+is to understand the patterns, not to have a repo, and the test of whether I
+understand something is whether I can explain the trade-off I made without
+looking it up.
+
+Answers marked **open** are ones I have not earned yet. I would rather leave
+them open than write something plausible.
+
+---
+
+## Why bronze / silver / gold rather than staging / enterprise / presentation?
+
+Mostly the same idea wearing different clothes, and I have run the second
+version for real, so this is the comparison I find genuinely interesting.
+
+The shared instinct is: land it raw, conform it, then shape it for consumption.
+Where they differ:
+
+- **Staging in a classic warehouse is usually transient.** You truncate and
+  reload it. Bronze is meant to be permanent and immutable, so you can replay
+  everything downstream without going back to the source. That changes the
+  storage cost calculation, and it changes what you do when you find a bug in
+  silver six months later: with a real bronze you re-derive, without one you
+  re-ingest and hope the source has not moved on.
+- **The enterprise layer is modelled** (3NF, conformed dimensions, an integrated
+  view of the business). Silver is conformed but not necessarily modelled: it is
+  still one row per source grain. The modelling happens in gold here, whereas in
+  the classic stack much of it happens in the middle tier.
+- **Medallion assumes schema-on-read is available to you.** Bronze can accept a
+  file whose columns changed this quarter and sort it out later. A staging table
+  with fixed DDL cannot; the load just fails.
+
+The honest summary is that medallion is the same instinct adapted to cheap
+object storage and engines that read semi-structured files, and the biggest
+practical difference is that bronze is kept rather than thrown away.
+
+---
+
+## What is the grain of each fact, and how did I decide?
+
+Written up properly in `data_dictionary.md`; the reasoning lives here.
+
+The one I want to be asked about is `fact_prescriber_drug_year`. It is one row
+per prescriber NPI per drug per year, and it is *not* claim level. CMS
+aggregates before publishing, and claim-level Part D data is not public at all.
+
+So I did not name it `fact_prescription_claim`, even though that would read
+better on a diagram, because the name of a fact table is a claim about its grain
+and that one would be false. If someone asks why there is no claim-level fact,
+the answer is that the data does not exist publicly — and knowing that is worth
+more than the prettier table name.
+
+**open** — final grain statements land once the facts are built.
+
+---
+
+## My pipeline reruns for a partition that is already loaded. What happens?
+
+Nothing bad, and specifically: that partition is rewritten and every other
+partition is untouched.
+
+The mechanism is `mode("overwrite")` plus `option("replaceWhere", "<key> =
+'<value>'")`, where the partition value comes from Airflow's `logical_date`
+rather than from `now()`. Delta rewrites only the files matching the predicate
+and records a new version in the transaction log.
+
+I proved this rather than assuming it — `tests/smoke_spark_delta.py` writes two
+quarters, re-runs one, and asserts the other still has exactly its original row
+count. That test exists because "idempotent" is a word anyone can type.
+
+The `logical_date` half matters as much as the `replaceWhere` half. A job that
+derives its partition from the wall clock is not backfillable, and a backfill is
+just a rerun with an old date.
+
+---
+
+## Where does Z-ordering help, and where does it do nothing?
+
+**open** — I will answer this from `bench/results.csv`, not from what I have
+read. My expectation going in, recorded now so I can be wrong in public:
+
+- Query 1 (one month, one drug): partition pruning does most of the work, and
+  Z-order adds a little on top.
+- Query 2 (full history, one drug): partitioning cannot help, because the
+  predicate never touches the partition column. This is where Z-order should
+  earn its keep, via file skipping on min/max statistics.
+- Query 3 (full scan, aggregate by month): I expect Z-order to do nothing at
+  all, because a full scan reads everything by definition. Compaction should be
+  what matters here, through file count and average file size.
+
+If Z-order turns out not to help query 2, that goes in the README as-is. A
+tuned number nobody can reproduce is worth less than a negative result I can.
+
+---
+
+## 12 percent of drug names never matched. What did I do with them?
+
+They get `drug_key = -1`, the unknown member, and they stay in the fact table.
+
+Dropping them would be the worst available option, because unmatched names are
+not randomly distributed. Free-text drug names fail to match when they are
+misspelled, when they are combination products, or when they are foreign trade
+names — and those correlate with exactly the kind of report I would least want
+to silently delete from a safety dataset. Dropping them would bias every count
+downstream and nothing would ever tell me.
+
+Keeping them as -1 buys two other things: referential integrity stays a hard
+rule rather than a soft one (every FK resolves, so DQ09 can demand zero
+orphans), and the unmatched rate becomes a measurable quantity I can track over
+time instead of an invisible loss.
+
+**open** — the real number goes here once silver runs.
+
+---
+
+## A DQ rule fails at two in the morning. Walk me through what happens.
+
+Severity decides, and the mechanism is worth being concrete about because it is
+what separates a rule set from a dashboard nobody reads.
+
+A **warn** writes a row to `meta.dq_results` and the DAG continues. A **fail**
+makes `dq/run_checks.py` exit non-zero, which fails the Airflow task, which means
+every downstream task is not scheduled. Bad data does not reach gold — not
+because someone notices, but because the graph will not run.
+
+The gates sit after each layer: `dq_bronze` between landing and silver,
+`dq_silver` between silver and the gold trigger, `dq_gold` before dbt tests.
+
+The final task in every DAG carries `trigger_rule="all_done"`, so
+`dq/exception_report.py` runs whatever happened upstream. That matters more than
+it sounds: a run that failed is precisely the run whose evidence I want written
+down, and a report that only exists for successful runs documents nothing worth
+documenting. It lands in `docs/exceptions/<logical_date>.md`, generated from the
+results table rather than from the checks as they ran, so it is a query over the
+audit trail rather than a second account of it.
+
+At 2am, then: nothing pages me, the DAG stops, gold keeps yesterday's data
+rather than accepting today's bad data, and there is a written report naming the
+rule, the table, the partition, the failing row count and up to five example
+keys. In the morning I read the report, not the logs.
+
+**What I would want and do not have:** alerting. There is no notification
+channel wired up, so "at 2am" really means "when I next look". In a real
+deployment that is the gap I would close first — and a rule that fails silently
+until someone checks is much closer to no rule at all than the rest of this
+machinery makes it look.
+
+I know the mechanism works because it has already fired for real. DQ15 caught a
+wrong grain declaration in `fact_adverse_event_drug` — 216,810 violations — and
+that failure is what led to finding that FAERS DRUG carries one row per dose
+regimen rather than one per drug. See `data_dictionary.md`.
+
+---
+
+## Why SCD2 on drug and SCD1 on prescriber?
+
+Because I care about history for one and not the other, and that is a modelling
+decision rather than a technical one.
+
+For drug: if a product's marketing category or labeler changes, adverse events
+reported in 2024 still need to join to what that product *was* in 2024. Losing
+that would misattribute events to the wrong manufacturer. So the change has to
+be tracked, with validity periods.
+
+For prescriber: I hold annual snapshots, the attributes are descriptive (name,
+city, specialty), and nothing downstream asks what a prescriber's city was at
+the time of the claim. Type 2 there would be cost with no consumer.
+
+The general rule I am taking from this: use type 2 when a fact needs to join to
+the version of an attribute that was current when the fact happened. Otherwise
+type 1.
+
+### The mistake I made building it
+
+My first version set `valid_from` on the initial load to the snapshot date. That
+is what every SCD2 example shows, and here it was wrong in a way that produced
+no error at all.
+
+My only NDC snapshot is dated 2026-08-27. The FAERS events run 2024 to 2026, so
+every single one of them fell *before* the earliest validity window, the as-of
+join matched nothing, and the fallback to the current version silently caught
+everything. **19 rows out of 11,786,267 resolved through the SCD2 join.** The
+dimension was structurally correct, passed DQ07 and DQ08, and was completely
+inert.
+
+The fix was to recognise what the initial load actually knows. Setting
+`valid_from` to the snapshot date asserts the product did not exist before I
+first looked at it, which is false. The honest opening bound is the product's
+own `marketing_start_date` - the earliest date the source says it existed - with
+1900-01-01 as a sentinel where that is missing (it was missing for exactly one
+product out of 135,042). Later snapshots still open at their snapshot date,
+because there the change genuinely was observed between two known points.
+
+After that change, **4,579,693 rows resolve through the validity window**
+instead of 19.
+
+What I take from this: the tests I had written could not have caught it. DQ07
+and DQ08 assert the dimension is internally consistent, and it was. What was
+wrong was the relationship between the dimension and the facts joining to it,
+and the only reason I noticed is that I recorded `drug_key_resolution` per row
+rather than just resolving the key. Instrumenting *how* a join resolved, not
+just whether it did, is the thing that made a silent modelling error visible.
+
+---
+
+## How do I know the monthly aggregate agrees with the fact?
+
+Because a test fails if it does not.
+
+The aggregate is built from counts and sums only, so it is fully additive:
+rolling months up to a quarter is `SUM()`, never a re-aggregation from the fact
+table. That property is the entire reason to have the aggregate.
+
+DQ10 compares `SUM(event_count)` from `agg_adverse_event_month` against
+`COUNT(*)` from `fact_adverse_event_drug` over the same filter set, and fails on
+any difference. It is a hard rule in the DAG, not a query I ran once in a
+notebook and felt good about.
+
+**open** — plus the dbt singular test that asserts the same thing in SQL.
+
+---
+
+## What would have to change for this to run in a validated environment?
+
+This is the one I most want to get right, and the first part of the honest
+answer is that I have not worked in a GxP or validated environment. What follows
+is what I understand the gap to be, not experience of having closed it.
+
+What this build already has that such a system would need:
+
+- Traceability from any gold row back through silver and bronze to a manifest
+  entry carrying a SHA-256 and a download timestamp.
+- An audit trail of writes. Delta's transaction log is computer-generated,
+  time-stamped, ordered, and does not obscure previously recorded information,
+  which maps onto the audit trail expectation in 21 CFR Part 11 §11.10(e).
+- Reproducibility: pinned versions, checksummed inputs, deterministic
+  partition-scoped transforms, and time travel to any prior table state.
+- A declared, enforced data quality rule set whose results are retained over
+  time rather than overwritten.
+
+What is missing, and it is most of what actually makes a system validated:
+
+- No electronic signatures, and no user identity attached to any action.
+- No access control and no segregation of duties.
+- No validation lifecycle: no user requirements specification, no functional
+  spec, no IQ/OQ/PQ, no traceability matrix from requirement through to test.
+- No change control. I edit and re-run. A validated system needs an approved
+  change request, an impact assessment, and re-qualification.
+- No periodic review, no supplier assessment, no training records.
+- `retentionDurationCheck` is disabled in my Spark config so I can VACUUM
+  aggressively for the benchmark. That is precisely the kind of convenience
+  setting that would need justifying, or removing, under a QMS.
+
+So the framing I would use is that this demonstrates the engineering patterns a
+validated system depends on, built deliberately outside a quality management
+system. The patterns are necessary but nowhere near sufficient, and the distance
+between them is the quality system itself, not more code.

@@ -1,0 +1,100 @@
+# Bronze data quality checks.
+#
+# Bronze's contract is "nothing is dropped and everything is recorded", so the
+# checks here are about whether the file arrived intact - not about whether the
+# values make sense. Judging values is silver's job.
+
+layer: bronze
+
+tables:
+  - name: faers_demo
+    scope_column: _ingest_quarter
+    checks:
+      - id: DQ01
+        name: corrupt record share within tolerance
+        check: max_rate
+        type_label: conformance
+        severity: warn
+        expression: "_corrupt_record IS NOT NULL"
+        max_pct: 0.1
+        key_columns: [primaryid, caseid]
+        # Warn rather than fail on purpose. A corrupt row in bronze is already
+        # captured in _corrupt_record and counted, so nothing is lost. Failing
+        # the load would throw away the very evidence I want to look at.
+
+      - id: DQ02
+        name: row count matches source file line count
+        check: file_row_count
+        type_label: completeness
+        severity: fail
+        threshold: 0
+        # This is the rule that catches a truncated download. Neither fda.gov
+        # nor data.cms.gov sends a reliable Content-Length, so the byte-level
+        # check at download time cannot be trusted on its own.
+
+      - id: DQ06
+        name: business keys present
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [primaryid, caseid, caseversion]
+        key_columns: [primaryid]
+
+  - name: faers_drug
+    scope_column: _ingest_quarter
+    checks:
+      - id: DQ01
+        name: corrupt record share within tolerance
+        check: max_rate
+        type_label: conformance
+        severity: warn
+        expression: "_corrupt_record IS NOT NULL"
+        max_pct: 0.1
+        key_columns: [primaryid, drug_seq]
+
+      - id: DQ02
+        name: row count matches source file line count
+        check: file_row_count
+        type_label: completeness
+        severity: fail
+        threshold: 0
+
+      - id: DQ06
+        name: business keys present
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [primaryid, caseid, drug_seq]
+        key_columns: [primaryid, drug_seq]
+
+  - name: partd_prescriber_drug
+    scope_column: _data_year
+    checks:
+      - id: DQ01
+        name: corrupt record share within tolerance
+        check: max_rate
+        type_label: conformance
+        severity: warn
+        expression: "_corrupt_record IS NOT NULL"
+        max_pct: 0.1
+        key_columns: [prscrbr_npi, brnd_name]
+
+      - id: DQ02
+        name: row count matches source file line count
+        check: file_row_count
+        type_label: completeness
+        severity: fail
+        threshold: 0
+
+      - id: DQ06
+        name: business keys present
+        check: not_null
+        severity: fail
+        threshold: 0
+        columns: [prscrbr_npi, brnd_name, gnrc_name]
+        key_columns: [prscrbr_npi]
+        # tot_benes is deliberately NOT in this list. CMS suppresses it wherever
+        # the beneficiary count is 1-10, so a null there is disclosure control
+        # working as intended. A rule that fired on every run would train me to
+        # ignore the whole register.
+        exempt: [tot_benes, ge65_tot_benes]

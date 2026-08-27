@@ -1,0 +1,48 @@
+# ---- data and lakehouse storage: NEVER commit ----
+# data/* rather than data/, because a negation cannot re-include a file whose
+# parent directory is itself excluded.
+data/*
+warehouse/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# keep the manifest, it is the reproducibility claim (section 2.5)
+!data/_manifest.csv
+!data/.gitkeep
+
+# ---- python ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# ---- spark ----
+*.crc
+.spark-history/
+
+# ---- dbt ----
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+# dbt writes an anonymous-usage uuid here; it identifies the machine,
+# not the project, and has no business in version control.
+dbt/.user.yml
+# dbt/profiles.yml IS committed: it holds no secrets, only $HOME-derived
+# paths, and a reviewer should be able to see how the connection is configured.
+
+# ---- airflow ----
+airflow/logs/
+airflow/plugins/__pycache__/
+airflow/*.db
+airflow/airflow.cfg
+airflow/webserver_config.py
+.env
+
+# ---- os / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

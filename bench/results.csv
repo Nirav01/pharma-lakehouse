@@ -1,0 +1,21 @@
+config,layout,query,runs,median_seconds,min_seconds,max_seconds,bytes_read,files_read,spark_execution_id,file_count,total_bytes_on_disk,avg_file_mb
+A,"unpartitioned, no optimize",Q1_month_and_drug,5,1.2625,0.7631,1.4953,176.2 MiB,37,17,200,307390304,1.466
+A,"unpartitioned, no optimize",Q2_all_history_one_drug,5,0.8879,0.874,1.4475,"total (min, med, max (stageId: taskId))
+293.2 MiB (0.0 B, 0.0 B, 293.2 MiB (driver))",200,29,200,307390304,1.466
+A,"unpartitioned, no optimize",Q3_full_scan_by_month,5,0.7385,0.7003,1.1871,"total (min, med, max (stageId: taskId))
+293.2 MiB (0.0 B, 0.0 B, 293.2 MiB (driver))",200,41,200,307390304,1.466
+B,partitioned by event_month,Q1_month_and_drug,5,0.3437,0.3309,0.3557,11.1 MiB,3,60,4649,375163834,0.077
+B,partitioned by event_month,Q2_all_history_one_drug,5,2.3787,2.2845,2.8359,"total (min, med, max (stageId: taskId))
+347.6 MiB (0.0 B, 0.0 B, 347.6 MiB (driver))","3,525",72,4649,375163834,0.077
+B,partitioned by event_month,Q3_full_scan_by_month,5,2.5253,2.4231,2.6592,"total (min, med, max (stageId: taskId))
+357.8 MiB (0.0 B, 0.0 B, 357.8 MiB (driver))","4,649",84,4649,375163834,0.077
+C,B + OPTIMIZE compaction,Q1_month_and_drug,5,0.3012,0.2718,0.3501,11.0 MiB,1,103,485,316634932,0.623
+C,B + OPTIMIZE compaction,Q2_all_history_one_drug,5,0.7364,0.6906,1.1812,"total (min, med, max (stageId: taskId))
+301.1 MiB (0.0 B, 0.0 B, 301.1 MiB (driver))",393,115,485,316634932,0.623
+C,B + OPTIMIZE compaction,Q3_full_scan_by_month,5,0.7102,0.6292,0.9114,"total (min, med, max (stageId: taskId))
+302.0 MiB (0.0 B, 0.0 B, 302.0 MiB (driver))",485,127,485,316634932,0.623
+D,"C + ZORDER (drug_key, reporter_country)",Q1_month_and_drug,5,0.2629,0.2387,0.2901,11.0 MiB,1,146,485,317076083,0.623
+D,"C + ZORDER (drug_key, reporter_country)",Q2_all_history_one_drug,5,0.8104,0.694,1.0762,"total (min, med, max (stageId: taskId))
+301.6 MiB (0.0 B, 0.0 B, 301.6 MiB (driver))",393,158,485,317076083,0.623
+D,"C + ZORDER (drug_key, reporter_country)",Q3_full_scan_by_month,5,0.6242,0.5598,0.653,"total (min, med, max (stageId: taskId))
+302.4 MiB (0.0 B, 0.0 B, 302.4 MiB (driver))",485,170,485,317076083,0.623

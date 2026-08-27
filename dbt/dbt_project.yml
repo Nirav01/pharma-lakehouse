@@ -1,0 +1,40 @@
+name: pharma_lakehouse
+version: "1.0.0"
+config-version: 2
+
+profile: pharma_lakehouse
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+seed-paths: ["seeds"]
+
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  pharma_lakehouse:
+    intermediate:
+      +materialized: table
+      +schema: intermediate
+    gold:
+      +materialized: table
+      +schema: gold
+
+# Sources read the Delta tables Spark writes, in place, via each source's
+# meta.external_location. DuckDB's delta extension reads the transaction log
+# directly, so there is no export step and no second copy to drift out of date.
+#
+# The path is resolved with env_var() at the point of use rather than through a
+# project var. A var whose value is itself a jinja expression is not re-rendered
+# when read, so the literal text "{{ env_var(...) }}" reached DuckDB and failed
+# to parse.
+
+vars:
+  # FAERS outcome codes that make a report serious. OT is excluded on purpose:
+  # it is the catch-all, and counting it would inflate the serious share.
+  serious_outcome_codes: ["DE", "LT", "HO", "DS", "CA", "RI"]
+
+on-run-start:
+  - "{{ load_delta_extension() }}"

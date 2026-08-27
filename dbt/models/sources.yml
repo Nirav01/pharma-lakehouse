@@ -1,0 +1,113 @@
+version: 2
+
+sources:
+  - name: silver
+    description: >
+      Conformed Delta tables written by PySpark. dbt reads them in place through
+      DuckDB's delta extension, so there is no export step and no second copy to
+      drift out of date.
+    meta:
+      owner: pyspark
+      layer: silver
+      # dbt-duckdb resolves a source to this expression instead of a relation.
+      # {name} is substituted with the table name, so every silver table is read
+      # straight out of its Delta transaction log with no export step.
+      external_location: "delta_scan('{{ env_var('LAKEHOUSE_WAREHOUSE', '/home/nirav/pharma-data/warehouse') }}/silver/{name}')"
+    tables:
+      - name: faers_demo
+        description: >
+          One row per FAERS case, deduplicated to the highest caseversion and
+          with FDA-withdrawn cases removed. NOT one row per case version.
+        loaded_at_field: _silver_load_ts
+        freshness:
+          # FAERS publishes quarterly with a lag, so a month is normal and a
+          # quarter means I am building on stale input.
+          warn_after: {count: 100, period: day}
+          error_after: {count: 200, period: day}
+        columns:
+          - name: caseid
+            description: FAERS case identifier, stable across versions
+            tests: [unique, not_null]
+          - name: primaryid
+            description: Identifies one specific case version
+            tests: [not_null]
+          - name: caseversion
+            tests: [not_null]
+          - name: event_date_precision
+            description: How precise the reported event date actually is
+            tests:
+              - accepted_values:
+                  values: ["day", "month", "year", "unknown"]
+
+      - name: faers_drug
+        description: One row per drug per case version. drugname is raw free text.
+        columns:
+          - name: primaryid
+            tests: [not_null]
+          - name: drug_seq
+            tests: [not_null]
+
+      - name: faers_outc
+        description: One row per outcome code per case version.
+
+      - name: faers_reac
+        description: One row per reported reaction (MedDRA preferred term).
+
+      - name: drug_reference
+        description: openFDA NDC Directory snapshot, conformed, with match keys.
+        columns:
+          - name: product_ndc
+            description: >
+              NOT unique. A product can carry several SPL labelling versions,
+              so 137,468 rows hold 135,042 distinct NDCs.
+            tests: [not_null]
+
+      - name: drug_name_map
+        description: >
+          One row per distinct raw FAERS drugname, with the product_ndc it
+          resolved to and which rung of the matching ladder resolved it.
+        columns:
+          - name: drugname
+            tests: [unique, not_null]
+          - name: match_method
+            tests:
+              - accepted_values:
+                  values:
+                    - exact_brand
+                    - exact_generic
+                    - fallback_brand
+                    - fallback_generic
+                    - rxnav_approximate
+                    - unmatched
+
+      - name: partd_prescriber_drug
+        description: >
+          One row per prescriber NPI per drug per data year. CMS aggregates this
+          before publication - it is NOT claim level.
+        columns:
+          - name: prscrbr_npi
+            tests: [not_null]
+
+      - name: partd_spending
+        description: >
+          One row per drug per manufacturer per year, unpivoted from the wide
+          multi-year file CMS publishes.
+
+      - name: partd_geography_drug
+        description: >
+          Part D by geography and drug. Carries both national and state rows,
+          distinguished by prscrbr_geo_lvl - summing across levels double counts.
+
+  - name: gold_spark
+    description: >
+      The star schema as built by PySpark. dbt models rebuild this layer
+      independently; the singular tests in tests/ reconcile the two, which is a
+      genuine cross-engine check rather than a formality.
+    meta:
+      owner: pyspark
+      layer: gold
+      external_location: "delta_scan('{{ env_var('LAKEHOUSE_WAREHOUSE', '/home/nirav/pharma-data/warehouse') }}/gold/{name}')"
+    tables:
+      - name: fact_adverse_event_drug
+      - name: dim_drug
+      - name: agg_adverse_event_month

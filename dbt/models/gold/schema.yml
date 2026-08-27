@@ -1,0 +1,130 @@
+version: 2
+
+models:
+  - name: dim_drug
+    description: >
+      Drug dimension, SCD type 2, one row per product_ndc per validity period.
+      Validity is half-open, [valid_from, valid_to), so a version superseded on
+      date D ends at D and its replacement begins at D.
+    columns:
+      - name: drug_key
+        description: Surrogate, unique per version (product_ndc + valid_from)
+        tests:
+          - unique
+          - not_null
+      - name: product_ndc
+        description: Durable natural key, stable across versions. NOT unique here.
+        tests:
+          - not_null
+      - name: valid_from
+        tests: [not_null]
+      - name: valid_to
+        tests: [not_null]
+      - name: is_current
+        tests: [not_null]
+
+  - name: dim_manufacturer
+    description: Manufacturers merged across NDC labelers and Part D. Type 1.
+    columns:
+      - name: manufacturer_key
+        tests: [unique, not_null]
+      - name: manufacturer_name
+        tests: [not_null]
+
+  - name: dim_prescriber
+    description: One row per NPI, latest data year wins. Type 1.
+    columns:
+      - name: prescriber_key
+        tests: [unique, not_null]
+
+  - name: dim_date
+    description: Generated calendar plus the -1 unknown member.
+    columns:
+      - name: date_key
+        tests: [unique, not_null]
+
+  - name: fact_adverse_event_drug
+    description: >
+      One row per case (latest surviving version) per reported drug sequence.
+      Superseded case versions and FDA-withdrawn cases are already excluded
+      upstream in silver.
+    tests:
+      # The grain statement, asserted rather than just documented.
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [caseid, drug_seq]
+    columns:
+      - name: adverse_event_key
+        tests: [unique, not_null]
+      - name: caseid
+        tests: [not_null]
+      - name: drug_seq
+        tests: [not_null]
+      - name: drug_key
+        description: >
+          FK to dim_drug. Never null - an unmatched drug name resolves to the
+          -1 unknown member rather than being dropped, which is what lets this
+          relationship be a hard test.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_drug')
+              field: drug_key
+      - name: date_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: event_date_precision
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["day", "month", "year", "unknown"]
+      - name: drug_key_resolution
+        description: >
+          Records whether the SCD2 as-of join succeeded or fell back to the
+          current version. Kept per row so the fallback is auditable rather
+          than invisible.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["as_of_event_date", "current_version_fallback", "unmatched"]
+      - name: match_method
+        tests:
+          - accepted_values:
+              values:
+                - exact_brand
+                - exact_generic
+                - fallback_brand
+                - fallback_generic
+                - rxnav_approximate
+                - unmatched
+      - name: is_serious
+        tests: [not_null]
+      - name: is_death
+        tests: [not_null]
+
+  - name: agg_adverse_event_month
+    description: >
+      Additive monthly aggregate. Counts and sums only, so a quarterly or annual
+      figure is SUM() over these rows and never needs the fact table. Contains no
+      distinct case count on purpose - distinct counts do not add.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            [event_month, drug_key, is_serious, reporter_country]
+    columns:
+      - name: event_month
+        tests: [not_null]
+      - name: drug_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_drug')
+              field: drug_key
+      - name: event_count
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 1
+              inclusive: true
