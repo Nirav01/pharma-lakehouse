@@ -52,7 +52,29 @@ and that one would be false. If someone asks why there is no claim-level fact,
 the answer is that the data does not exist publicly — and knowing that is worth
 more than the prettier table name.
 
-**open** — final grain statements land once the facts are built.
+The final grain statements, all asserted as rules rather than left in a document:
+
+| Fact | Grain | Rows | Asserted by |
+|---|---|---|---|
+| `fact_adverse_event_drug` | one case (latest surviving version) per reported drug | 11,337,833 | DQ15 + dbt `unique_combination_of_columns` |
+| `fact_prescriber_drug_year` | one prescriber NPI per drug per data year | 54,818,770 | DQ15 |
+| `fact_drug_spend_year` | one drug per manufacturer per year | 61,405 | grain of the unpivot |
+
+**I got the first one wrong and the rule caught it.** I declared it as one row
+per case per `drug_seq`; DQ15 failed with 216,810 violations. FAERS `DRUG`
+carries one row per *dose regimen*, so a drug reported with two routes occupies
+two source rows:
+
+```
+251250988$25125098$1$PS$LYRICA$PREGABALIN$1$Oral$1 dosage form, bid
+251250988$25125098$1$PS$LYRICA$PREGABALIN$1$Topical$1 dosage form, bid
+```
+
+Collapsing those took the fact from 11,786,267 rows to 11,337,833.
+
+That is the answer I would actually give to this question now: the grain is what
+the assertion says it is, and I know because it failed once. A grain statement
+nobody tests is a comment.
 
 ---
 
@@ -78,24 +100,59 @@ just a rerun with an old date.
 
 ## Where does Z-ordering help, and where does it do nothing?
 
-**open** — I will answer this from `bench/results.csv`, not from what I have
-read. My expectation going in, recorded now so I can be wrong in public:
+**Short answer: it helped nowhere, and I can now say exactly why.**
 
-- Query 1 (one month, one drug): partition pruning does most of the work, and
-  Z-order adds a little on top.
-- Query 2 (full history, one drug): partitioning cannot help, because the
-  predicate never touches the partition column. This is where Z-order should
-  earn its keep, via file skipping on min/max statistics.
-- Query 3 (full scan, aggregate by month): I expect Z-order to do nothing at
-  all, because a full scan reads everything by definition. Compaction should be
-  what matters here, through file count and average file size.
+What I predicted before running it:
 
-If Z-order turns out not to help query 2, that goes in the README as-is. A
-tuned number nobody can reproduce is worth less than a negative result I can.
+- Q1 (one month, one drug): partition pruning does most of the work, Z-order
+  adds a little on top.
+- Q2 (full history, one drug): partitioning cannot help because the predicate
+  never touches the partition column, so **this is where Z-order earns its
+  keep**.
+- Q3 (full scan): Z-order does nothing, compaction is what matters.
+
+Q1 and Q3 were right. **Q2 was wrong, and the reason is my own design
+decision.**
+
+Z-order skips files using per-file min/max statistics, which only works if
+similar values sit near each other. `drug_key` is `xxhash64` of the natural key,
+chosen deliberately so a rebuilt dimension does not renumber every key. A hash
+is uniformly distributed by construction, so every file's `[min, max]` spans
+nearly the whole key space and **nothing can ever be skipped**. Config D scanned
+393 files out of 393 - identical to plain compaction.
+
+I added a fifth configuration to test that rather than just assert it.
+Z-ordering on `product_ndc`, the natural key, skipped **58 of 393 files**. So
+the mechanism works fine; the hash was defeating it.
+
+Even so it was not worth it: those 58 files were the small ones, so bytes barely
+moved (301.2 vs 301.8 MiB) and E was *slower* in wall clock than D.
+
+**The result I did not predict at all is more useful.** Partitioning by
+`event_month` on its own made Q2 and Q3 *slower than doing nothing* - 1.8 s vs
+0.7 s on Q3 - and read more bytes than the unpartitioned table. ~790 monthly
+partitions produced 4,649 files averaging 0.08 MB, and per-file overhead swamped
+everything. Partitioning helped the one query that filtered on the partition
+column and hurt the other two.
+
+So the honest ranking, on this data at this size:
+
+1. **Compaction** - largest and most reliable effect, on every query shape
+   (4,649 files to 485; Q3 1.833 s to 0.495 s)
+2. **Partitioning** - 16x fewer bytes on Q1, a net negative elsewhere
+3. **Z-ordering** - negligible, and structurally incapable of helping on a
+   hashed surrogate key
+
+The thing I would take to another project: **the value of a layout decision
+depends on the query shape, and "partition it" is not free.** I would now expect
+to be asked which queries a partitioning scheme is meant to serve, and to have
+an answer.
+
+Full numbers and the measurement protocol are in `benchmark.md`.
 
 ---
 
-## 12 percent of drug names never matched. What did I do with them?
+## Drug names that never matched: what did I do with them?
 
 They get `drug_key = -1`, the unknown member, and they stay in the fact table.
 
@@ -111,7 +168,14 @@ rule rather than a soft one (every FK resolves, so DQ09 can demand zero
 orphans), and the unmatched rate becomes a measurable quantity I can track over
 time instead of an invisible loss.
 
-**open** — the real number goes here once silver runs.
+**The measured number is 9.40%**, not 12: 1,066,140 of 11,337,833 fact rows carry
+`drug_key = -1`. Every one of them is still in the table.
+
+Measured by *distinct name* the unmatched share is far larger - 80.9% of the
+115,439 distinct names never matched - and that gap is the point. A small number
+of very common drugs cover most rows, so the same matching run is 19.09%
+successful by name and 90.44% by volume. Quoting only the second would be
+flattering; quoting only the first would suggest the matching barely works.
 
 ---
 
@@ -218,7 +282,19 @@ DQ10 compares `SUM(event_count)` from `agg_adverse_event_month` against
 any difference. It is a hard rule in the DAG, not a query I ran once in a
 notebook and felt good about.
 
-**open** — plus the dbt singular test that asserts the same thing in SQL.
+The dbt singular test `assert_aggregate_reconciles_to_fact` asserts the same
+thing independently in SQL, and `assert_dbt_gold_matches_spark_gold` goes
+further: it checks that the aggregate dbt built from its own fact agrees with
+the one PySpark built from its own. Both pass.
+
+There is also a second reconciliation, DQ10b, which I added because DQ10 is not
+sufficient on its own. DQ10 compares grand totals, and grand totals can match
+while individual years are wrong in offsetting directions. DQ10b rolls the
+monthly aggregate up per year and compares each year against a direct count from
+the fact.
+
+Current state: aggregate sums to 5,194,781, fact has 5,194,781 dateable rows.
+Exactly equal, no tolerance.
 
 ---
 

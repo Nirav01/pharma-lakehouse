@@ -1,21 +1,16 @@
-config,layout,query,runs,median_seconds,min_seconds,max_seconds,bytes_read,files_read,spark_execution_id,file_count,total_bytes_on_disk,avg_file_mb
-A,"unpartitioned, no optimize",Q1_month_and_drug,5,1.2625,0.7631,1.4953,176.2 MiB,37,17,200,307390304,1.466
-A,"unpartitioned, no optimize",Q2_all_history_one_drug,5,0.8879,0.874,1.4475,"total (min, med, max (stageId: taskId))
-293.2 MiB (0.0 B, 0.0 B, 293.2 MiB (driver))",200,29,200,307390304,1.466
-A,"unpartitioned, no optimize",Q3_full_scan_by_month,5,0.7385,0.7003,1.1871,"total (min, med, max (stageId: taskId))
-293.2 MiB (0.0 B, 0.0 B, 293.2 MiB (driver))",200,41,200,307390304,1.466
-B,partitioned by event_month,Q1_month_and_drug,5,0.3437,0.3309,0.3557,11.1 MiB,3,60,4649,375163834,0.077
-B,partitioned by event_month,Q2_all_history_one_drug,5,2.3787,2.2845,2.8359,"total (min, med, max (stageId: taskId))
-347.6 MiB (0.0 B, 0.0 B, 347.6 MiB (driver))","3,525",72,4649,375163834,0.077
-B,partitioned by event_month,Q3_full_scan_by_month,5,2.5253,2.4231,2.6592,"total (min, med, max (stageId: taskId))
-357.8 MiB (0.0 B, 0.0 B, 357.8 MiB (driver))","4,649",84,4649,375163834,0.077
-C,B + OPTIMIZE compaction,Q1_month_and_drug,5,0.3012,0.2718,0.3501,11.0 MiB,1,103,485,316634932,0.623
-C,B + OPTIMIZE compaction,Q2_all_history_one_drug,5,0.7364,0.6906,1.1812,"total (min, med, max (stageId: taskId))
-301.1 MiB (0.0 B, 0.0 B, 301.1 MiB (driver))",393,115,485,316634932,0.623
-C,B + OPTIMIZE compaction,Q3_full_scan_by_month,5,0.7102,0.6292,0.9114,"total (min, med, max (stageId: taskId))
-302.0 MiB (0.0 B, 0.0 B, 302.0 MiB (driver))",485,127,485,316634932,0.623
-D,"C + ZORDER (drug_key, reporter_country)",Q1_month_and_drug,5,0.2629,0.2387,0.2901,11.0 MiB,1,146,485,317076083,0.623
-D,"C + ZORDER (drug_key, reporter_country)",Q2_all_history_one_drug,5,0.8104,0.694,1.0762,"total (min, med, max (stageId: taskId))
-301.6 MiB (0.0 B, 0.0 B, 301.6 MiB (driver))",393,158,485,317076083,0.623
-D,"C + ZORDER (drug_key, reporter_country)",Q3_full_scan_by_month,5,0.6242,0.5598,0.653,"total (min, med, max (stageId: taskId))
-302.4 MiB (0.0 B, 0.0 B, 302.4 MiB (driver))",485,170,485,317076083,0.623
+config,layout,query,runs,median_seconds,min_seconds,max_seconds,bytes_read,bytes_read_num,files_read,spark_execution_id,file_count,total_bytes_on_disk,avg_file_mb
+A,"unpartitioned, no optimize",Q1_month_and_drug,5,0.4628,0.4179,0.9821,176.2 MiB,184759091,37,8398,200,307390304,1.466
+A,"unpartitioned, no optimize",Q2_all_history_one_drug,5,0.8191,0.7306,1.1758,293.2 MiB,307442483,200,8410,200,307390304,1.466
+A,"unpartitioned, no optimize",Q3_full_scan_by_month,5,0.7374,0.6137,1.0985,293.2 MiB,307442483,200,8422,200,307390304,1.466
+B,partitioned by event_month,Q1_month_and_drug,5,0.2119,0.2009,0.2346,11.1 MiB,11639193,3,8441,4649,375166317,0.077
+B,partitioned by event_month,Q2_all_history_one_drug,5,1.7123,1.6702,1.7479,347.6 MiB,364485017,"3,525",8453,4649,375166317,0.077
+B,partitioned by event_month,Q3_full_scan_by_month,5,1.833,1.8143,1.8898,357.8 MiB,375180492,"4,649",8465,4649,375166317,0.077
+C,B + OPTIMIZE compaction,Q1_month_and_drug,5,0.2154,0.1915,0.2572,11.0 MiB,11534336,1,8484,485,317051767,0.623
+C,B + OPTIMIZE compaction,Q2_all_history_one_drug,5,0.5682,0.5318,0.5784,301.5 MiB,316145664,393,8496,485,317051767,0.623
+C,B + OPTIMIZE compaction,Q3_full_scan_by_month,5,0.4947,0.4591,0.5128,302.4 MiB,317089382,485,8508,485,317051767,0.623
+D,"C + ZORDER (drug_key, reporter_country)",Q1_month_and_drug,5,0.1875,0.1861,0.2057,11.0 MiB,11534336,1,8527,485,317334134,0.624
+D,"C + ZORDER (drug_key, reporter_country)",Q2_all_history_one_drug,5,0.5497,0.5399,0.5699,301.8 MiB,316460236,393,8539,485,317334134,0.624
+D,"C + ZORDER (drug_key, reporter_country)",Q3_full_scan_by_month,5,0.4665,0.4468,0.5239,302.6 MiB,317299097,485,8551,485,317334134,0.624
+E,"C + ZORDER (product_ndc, reporter_country)",Q1_month_and_drug,5,0.1779,0.1682,0.1959,11.0 MiB,11534336,1,8570,485,317331139,0.624
+E,"C + ZORDER (product_ndc, reporter_country)",Q2_all_history_one_drug,5,0.6845,0.6778,0.7306,301.2 MiB,315831091,335,8582,485,317331139,0.624
+E,"C + ZORDER (product_ndc, reporter_country)",Q3_full_scan_by_month,5,0.4737,0.4569,0.7738,302.6 MiB,317299097,485,8594,485,317331139,0.624
