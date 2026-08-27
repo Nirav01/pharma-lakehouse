@@ -166,6 +166,48 @@ Two findings that constrain what this model can honestly be used for:
   in. The excluded share is published next to the aggregate.
 - **9.32% of fact rows carry `drug_key = -1`.** They are kept, not dropped.
 
+### Orchestration
+
+Three DAGs: `faers_quarterly` (quarterly, catchup on), `partd_annual`, and
+`gold_rebuild` triggered by either. Two cadences get two DAGs, because
+expressing quarterly and annual in one schedule interval means one of them is
+wrong.
+
+A real two-quarter backfill, measured with `scripts/backfill_timings.py`
+reading Airflow's own metadata database:
+
+| Task | 2024Q2 | 2024Q3 |
+|---|---|---|
+| `download_faers` (cached) | 1 s | 1 s |
+| `land_bronze_faers` | 108 s | 108 s |
+| `dq_bronze` | 32 s | 33 s |
+| `clean_silver_faers` | 219 s | 219 s |
+| `dq_silver` | 53 s | 49 s |
+| `publish_exception_report` | 20 s | 22 s |
+| **per quarter** | **433 s** | **432 s** |
+
+**Measured: 2 quarters in 15 m 34 s wall clock** (865 s of task time plus 69 s
+of scheduling overhead).
+
+**Extrapolated: ~58 min of task time for 8 quarters** — and that is an
+extrapolation from a two-quarter run, not a measurement of eight. It should read
+slightly high in reality, because `clean_silver_faers` merges into a target that
+grows with every quarter added.
+
+Idempotency is not asserted here, it is demonstrated. The XCom shows
+`logical_date 2024-04-01` producing partition `2024Q2`, derived from the run
+interval rather than the wall clock, and every write is `replaceWhere`-scoped to
+that partition.
+
+**The backfill also found a bug that hand-running never would.** Replaying
+2024Q2 failed DQ13 with 3,560 surviving deleted cases: my deletion step applied
+only the current quarter's withdrawal list, so replaying an old partition
+resurrected cases that later quarters had retracted. The version MERGE was
+genuinely replay-safe; the delete step sitting next to it was not. I had run
+these jobs by hand in order many times and never hit it, because running them in
+order is exactly the case that works. `docs/questions.md` has the full write-up,
+including the correction to an answer I had already published.
+
 ### Benchmark
 
 Five layouts of the same 11.3M-row fact, three query shapes, five runs each,
@@ -236,6 +278,28 @@ python ingest/download_partd.py --year 2023
 Take the NDC snapshot on day one even if you do nothing else. A type-2 dimension
 needs two snapshots separated by real elapsed time, and that is the only part of
 this build that cannot be compressed.
+
+Then either run everything directly:
+
+```bash
+bash scripts/run_all.sh
+```
+
+or through Airflow, which is what actually owns scheduling, retries and
+backfill:
+
+```bash
+bash scripts/setup_airflow.sh
+bash scripts/run_backfill.sh 2024-04-01 2024-07-01
+bash scripts/backfill_timings.py
+```
+
+`setup_airflow.sh` runs `dags reserialize`, and that step is not optional.
+`airflow dags list` reads the DagBag off disk so the DAGs appear without it, but
+`TriggerDagRunOperator` resolves its target through `DagModel`, which only a
+running scheduler or an explicit reserialize populates. Skip it and a backfill
+executes the entire pipeline correctly and then fails on the final task with
+`Dag id gold_rebuild not found in DagModel`.
 
 ---
 

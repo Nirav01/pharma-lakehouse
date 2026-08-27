@@ -33,5 +33,33 @@ echo "  constraints: ${CONSTRAINTS}"
 # pip resolves a different dependency set every week.
 "${VENV}/bin/pip" install -q "apache-airflow==${AIRFLOW_VERSION}" --constraint "${CONSTRAINTS}"
 
-"${VENV}/bin/airflow version"
+# Note the quoting: "${VENV}/bin/airflow" version, not
+# "${VENV}/bin/airflow version". The second form quotes the argument into the
+# command name and fails with a confusing "No such file or directory" naming a
+# path that plainly exists.
+"${VENV}/bin/airflow" version
+
+echo
+echo "initialising the metadata database"
+"${VENV}/bin/airflow" db migrate 2>&1 | tail -2
+
+# Register the DAGs in the metadata database.
+#
+# Not optional, and the failure it prevents is obscure. `airflow dags list`
+# reads the DagBag straight off disk, so all three DAGs appear there whether or
+# not they have ever been serialised. TriggerDagRunOperator does not - it looks
+# the target up in DagModel, which only a running scheduler or an explicit
+# reserialize populates.
+#
+# Without this, a backfill runs the whole pipeline correctly and then fails on
+# the final step with "Dag id gold_rebuild not found in DagModel", which reads
+# like a typo in the dag_id rather than a registration problem. It cost me a
+# full backfill to work out.
+echo
+echo "registering DAGs in the metadata database"
+AIRFLOW__CORE__DAGS_FOLDER="$(pwd)/airflow/dags" \
+  "${VENV}/bin/airflow" dags reserialize 2>&1 | tail -1
+
+echo
 echo "AIRFLOW_HOME=${AIRFLOW_HOME}"
+echo "DAGS folder: $(pwd)/airflow/dags"
