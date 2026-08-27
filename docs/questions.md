@@ -94,7 +94,43 @@ count. That test exists because "idempotent" is a word anyone can type.
 
 The `logical_date` half matters as much as the `replaceWhere` half. A job that
 derives its partition from the wall clock is not backfillable, and a backfill is
-just a rerun with an old date.
+just a rerun with an old date. Verified rather than assumed: the XCom from the
+backfill shows `logical_date 2024-04-01` producing partition `2024Q2`.
+
+### Where this answer was wrong, and what the rerun actually found
+
+I wrote the paragraphs above before running a real backfill, and they were
+overconfident. The first Airflow backfill of 2024Q2 **failed** - DQ13, 3,560
+surviving deleted cases.
+
+The version MERGE was fine. Replaying a quarter cannot change it, because no
+incoming `caseversion` is ever strictly greater than itself. That half of the
+claim held.
+
+Deletion did not, because it is not symmetric in the same way. Each FAERS
+quarter ships a list of case ids FDA has withdrawn, and I applied only the list
+belonging to the quarter being processed. Replaying 2024Q2 re-inserted its DEMO
+rows - including cases that quarters *after* it had since withdrawn - and a
+quarter-scoped delete list has no idea those later withdrawals exist. So the
+replay silently resurrected 3,560 retracted safety cases.
+
+The fix is to recognise that withdrawal is monotonic: once FDA retracts a case
+it stays retracted, so the correct scope is every delete list ever landed, not
+the current quarter's. After that change, re-running 2024Q2 removed the 3,560
+and `silver.faers_demo` converged back to exactly 2,819,268 - the same count as
+the original clean load.
+
+**The lesson I actually want to carry from this** is that "idempotent" is a
+property of each individual operation, not of a job, and I had checked the
+mechanism I was proud of while not checking the one sitting next to it.
+`replaceWhere` and the MERGE were genuinely replay-safe. The delete step was
+not, and it was in the same function.
+
+It is also the strongest argument in this repo for the orchestration layer
+existing at all. I had run every one of these jobs by hand, in order, many
+times, and never hit it - because running them in order is exactly the case that
+works. It took a backfill, which replays an old partition after newer ones, to
+expose it, and a DQ rule to make the failure visible rather than silent.
 
 ---
 

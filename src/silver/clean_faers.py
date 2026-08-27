@@ -133,12 +133,34 @@ def merge_demo(spark: SparkSession, incoming: DataFrame, path: str) -> None:
 
 
 def apply_deletions(spark: SparkSession, quarter: str, demo_path: str) -> int:
-    """Remove cases FDA withdrew.
+    """Remove cases FDA withdrew - across every quarter, not just this one.
 
     Each quarter ships a Deleted/ file of case ids that have been retracted.
     Keeping the latest version of a case FDA has since deleted is confidently
     wrong in a way that no uniqueness check would ever catch, because the row is
     perfectly well-formed. It just should not be there.
+
+    ## Why this reads every quarter's delete list, not the current one
+
+    It originally filtered to the quarter being processed, which was wrong and
+    broke replay. The Airflow backfill caught it: re-running 2024Q2 failed DQ13
+    with 3,560 surviving deleted cases.
+
+    The reason is that the two mechanisms in this job have different symmetry.
+    The version MERGE is genuinely order independent - no incoming caseversion
+    is ever strictly greater than itself, so replaying a quarter is a no-op.
+    Deletion is not symmetric that way. Replaying 2024Q2 re-inserts its DEMO
+    rows, including cases that a *later* quarter has since withdrawn, and a
+    quarter-scoped delete list has no idea those withdrawals exist.
+
+    Withdrawal is monotonic: once FDA retracts a case it stays retracted. So the
+    honest scope for the delete step is every delete list ever landed, which
+    makes replaying any quarter converge on the same state regardless of order.
+
+    The cost is that this step no longer scales with the quarter - it re-reads
+    the full delete list each run. That list is 42,546 rows, so the cost is
+    nothing, and correctness under replay is worth considerably more than
+    saving a scan of it.
     """
     del_path = table_path("bronze", "faers_delete")
     if not delta_exists(spark, del_path) or not delta_exists(spark, demo_path):
@@ -146,7 +168,6 @@ def apply_deletions(spark: SparkSession, quarter: str, demo_path: str) -> int:
 
     deleted = (
         read_delta(spark, del_path)
-        .filter(F.col(PARTITION_KEY) == quarter)
         .select(F.col("caseid").cast("long").alias("caseid"))
         .filter(F.col("caseid").isNotNull())
         .distinct()
