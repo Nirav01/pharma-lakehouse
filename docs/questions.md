@@ -49,7 +49,7 @@ aggregates before publishing, and claim-level Part D data is not public at all.
 So I did not name it `fact_prescription_claim`, even though that would read
 better on a diagram, because the name of a fact table is a claim about its grain
 and that one would be false. If someone asks why there is no claim-level fact,
-the answer is that the data does not exist publicly — and knowing that is worth
+the answer is that the data does not exist publicly - and knowing that is worth
 more than the prettier table name.
 
 The final grain statements, all asserted as rules rather than left in a document:
@@ -88,7 +88,7 @@ The mechanism is `mode("overwrite")` plus `option("replaceWhere", "<key> =
 rather than from `now()`. Delta rewrites only the files matching the predicate
 and records a new version in the transaction log.
 
-I proved this rather than assuming it — `tests/smoke_spark_delta.py` writes two
+I proved this rather than assuming it - `tests/smoke_spark_delta.py` writes two
 quarters, re-runs one, and asserts the other still has exactly its original row
 count. That test exists because "idempotent" is a word anyone can type.
 
@@ -195,7 +195,7 @@ They get `drug_key = -1`, the unknown member, and they stay in the fact table.
 Dropping them would be the worst available option, because unmatched names are
 not randomly distributed. Free-text drug names fail to match when they are
 misspelled, when they are combination products, or when they are foreign trade
-names — and those correlate with exactly the kind of report I would least want
+names - and those correlate with exactly the kind of report I would least want
 to silently delete from a safety dataset. Dropping them would bias every count
 downstream and nothing would ever tell me.
 
@@ -222,7 +222,7 @@ what separates a rule set from a dashboard nobody reads.
 
 A **warn** writes a row to `meta.dq_results` and the DAG continues. A **fail**
 makes `dq/run_checks.py` exit non-zero, which fails the Airflow task, which means
-every downstream task is not scheduled. Bad data does not reach gold — not
+every downstream task is not scheduled. Bad data does not reach gold - not
 because someone notices, but because the graph will not run.
 
 The gates sit after each layer: `dq_bronze` between landing and silver,
@@ -243,12 +243,12 @@ keys. In the morning I read the report, not the logs.
 
 **What I would want and do not have:** alerting. There is no notification
 channel wired up, so "at 2am" really means "when I next look". In a real
-deployment that is the gap I would close first — and a rule that fails silently
+deployment that is the gap I would close first - and a rule that fails silently
 until someone checks is much closer to no rule at all than the rest of this
 machinery makes it look.
 
 I know the mechanism works because it has already fired for real. DQ15 caught a
-wrong grain declaration in `fact_adverse_event_drug` — 216,810 violations — and
+wrong grain declaration in `fact_adverse_event_drug` - 216,810 violations - and
 that failure is what led to finding that FAERS DRUG carries one row per dose
 regimen rather than one per drug. See `data_dictionary.md`.
 

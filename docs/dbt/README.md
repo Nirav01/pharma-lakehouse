@@ -44,16 +44,16 @@ structure regardless.
 - **Source tests**: applied to the silver Delta tables directly, so a problem is
   caught at the boundary rather than after it has propagated.
 - **Singular tests** in `dbt/tests/`:
-  - `assert_aggregate_reconciles_to_fact` — the additivity contract, exact
-  - `assert_no_overlapping_scd2_periods` — SCD2 validity intervals
-  - `assert_one_current_version_per_product` — SCD2 current flag
-  - `assert_dbt_gold_matches_spark_gold` — the cross-engine reconciliation
+  - `assert_aggregate_reconciles_to_fact` - the additivity contract, exact
+  - `assert_no_overlapping_scd2_periods` - SCD2 validity intervals
+  - `assert_one_current_version_per_product` - SCD2 current flag
+  - `assert_dbt_gold_matches_spark_gold` - the cross-engine reconciliation
 
 That last one is the one worth pointing at. The same star schema is built twice,
 incrementally by PySpark with a Delta MERGE and declaratively by dbt in DuckDB,
 and the test asserts they identify the same rows. Two independent
 implementations agreeing is a much stronger statement than one implementation
-passing its own tests — and it has already paid for itself: dbt's
+passing its own tests - and it has already paid for itself: dbt's
 `relationships` test on `date_key` found 52,463 orphaned fact rows that my Spark
 data quality suite never checked for, because I had written the equivalent rule
 for `drug_key` and not for `date_key`.

@@ -62,7 +62,7 @@ shows what I did not think of first time.
 **DQ06 and the suppressed beneficiary counts.** My first instinct was a blanket
 null-rate rule across all columns. That would have fired on every single Part D
 run forever, and the natural response to a rule that always fires is to stop
-reading it — which would have made the whole register worthless. CMS suppresses
+reading it - which would have made the whole register worthless. CMS suppresses
 `Tot_Benes` wherever the count is between 1 and 10, for patient privacy. The
 nulls are the data working correctly. The exemption is written into the rule
 definition, not left as a comment for future me to misread.
@@ -85,8 +85,8 @@ would just be a way of not finding out.
 ## Proving the rules actually catch things
 
 A rule set nobody has tested is a hope. `tests/inject_defects.py` takes a clean
-partition and plants one known defect per rule — a duplicated case, an orphaned
-FK, a truncated file, an out-of-range date, an overlapping SCD2 period — then
+partition and plants one known defect per rule - a duplicated case, an orphaned
+FK, a truncated file, an out-of-range date, an overlapping SCD2 period - then
 runs the suite and asserts every planted defect is caught.
 
 "Twelve rules over N million rows, all M planted defects detected" is a claim I

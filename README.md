@@ -1,8 +1,8 @@
 # Pharma commercial and safety data lakehouse
 
-A personal project. I built it to close specific gaps in my own experience —
+A personal project. I built it to close specific gaps in my own experience -
 Spark, Delta, dimensional modelling from scratch, dbt, orchestration and a
-formal data quality layer — using public pharmacovigilance and Medicare data
+formal data quality layer - using public pharmacovigilance and Medicare data
 because the domain problems in it are real ones.
 
 It is not professional experience and I have not worked in a validated (GxP)
@@ -19,7 +19,7 @@ Three public sources, none of them tidy:
   adverse event reports. Dollar-delimited ASCII, free-text drug names, case
   versions that supersede each other across quarters.
 - **CMS Medicare Part D**, data years 2023 and 2024. Prescriber-by-drug,
-  spending-by-drug, geography-by-drug. Aggregated by CMS before publication —
+  spending-by-drug, geography-by-drug. Aggregated by CMS before publication -
   *not* claim level, and the model says so.
 - **openFDA NDC Directory**, snapshotted over time. 137,468 products. The drug
   and manufacturer reference, and the source of a genuinely type-2 dimension.
@@ -189,7 +189,7 @@ reading Airflow's own metadata database:
 **Measured: 2 quarters in 15 m 34 s wall clock** (865 s of task time plus 69 s
 of scheduling overhead).
 
-**Extrapolated: ~58 min of task time for 8 quarters** — and that is an
+**Extrapolated: ~58 min of task time for 8 quarters** - and that is an
 extrapolation from a two-quarter run, not a measurement of eight. It should read
 slightly high in reality, because `clean_silver_faers` merges into a target that
 grows with every quarter added.
@@ -264,8 +264,8 @@ python tests/smoke_spark_delta.py
 ```
 
 The smoke test is worth running first. It exercises exactly the Delta features
-the build depends on — partition-scoped idempotent writes, time travel,
-`DESCRIBE HISTORY`, OPTIMIZE with Z-order, Arrow conversion — so if the
+the build depends on - partition-scoped idempotent writes, time travel,
+`DESCRIBE HISTORY`, OPTIMIZE with Z-order, Arrow conversion - so if the
 environment is wrong you find out in 60 seconds rather than in hour three.
 
 ```bash
@@ -316,7 +316,7 @@ row per prescriber per drug per year. A table name is a claim about grain, and
 that one would have been false.
 
 **Why unmatched drug names get `drug_key = -1` instead of being dropped.**
-Unmatched names are not randomly distributed — they skew toward misspellings,
+Unmatched names are not randomly distributed - they skew toward misspellings,
 combination products and foreign trade names. Dropping them would bias every
 downstream count invisibly. Keeping them as an unknown member also lets
 referential integrity be a hard rule rather than a soft one.

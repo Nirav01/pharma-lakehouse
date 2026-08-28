@@ -17,13 +17,21 @@ re-running 2024Q2 rewrites 2024Q2 and leaves the other seven quarters untouched.
 
 The silver task is different and worth calling out: `silver.faers_demo` is
 maintained by a MERGE keyed on caseid that updates only when the incoming
-caseversion is strictly higher. That is idempotent for the same reason but by a
-different route - replaying a quarter cannot change anything, because no
-version is strictly greater than itself. It is also order-independent, so
-replaying an old quarter after a newer one cannot downgrade a case.
+caseversion is strictly higher. That is idempotent by a different route -
+replaying a quarter cannot change anything, because no version is strictly
+greater than itself.
+
+The deletion step next to it was NOT replay-safe, and the first backfill of this
+DAG is what found that. It applied only the withdrawal list belonging to the
+quarter being processed, so replaying an old quarter re-inserted cases that
+later quarters had retracted - 3,560 of them, caught by DQ13. Withdrawal is
+monotonic, so it now applies every delete list ever landed.
+
+The lesson worth keeping: idempotency is a property of each operation, not of a
+job. Two operations sat in the same function and only one of them had it.
 
 `tests/smoke_spark_delta.py` asserts the replaceWhere behaviour rather than
-assuming it.
+assuming it, and the DQ gates catch the rest.
 
 ## Why FAERS has its own DAG
 
@@ -33,12 +41,16 @@ gold gets its own DAG triggered by either.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pendulum
 from airflow.decorators import dag, task
 from airflow.operators.bash import BashOperator
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 
-REPO = "/mnt/c/Nirav/Personal_project/pharma-lakehouse-build"
+# Derived from this file's own location rather than hardcoded, so the DAGs
+# work from any checkout: airflow/dags/<file> -> parents[2] is the repo root.
+REPO = str(Path(__file__).resolve().parents[2])
 RUN = f"cd {REPO} && source scripts/env.sh &&"
 
 DEFAULT_ARGS = {

@@ -20,7 +20,7 @@ It is a follow-up experiment, not a fifth option I was choosing between.
 | Query | Shape | What I expect to dominate |
 |---|---|---|
 | Q1 | one month, one drug | Partition pruning, with file skipping on top |
-| Q2 | full history, one drug | Z-order — the predicate never touches the partition column, so partitioning cannot help |
+| Q2 | full history, one drug | Z-order - the predicate never touches the partition column, so partitioning cannot help |
 | Q3 | full scan, group by month | File count and average file size. A full scan reads everything by definition, so I expect Z-order to do **nothing** here |
 
 Predictions are recorded in `questions.md` before the run, so being wrong is
@@ -30,7 +30,7 @@ visible rather than quietly edited away afterwards.
 
 ## Protocol
 
-- **Fresh Spark session per configuration.** Nothing carries over between them —
+- **Fresh Spark session per configuration.** Nothing carries over between them -
   no cached plans, no warmed executors.
 - **`spark.catalog.clearCache()` before every individual run.**
 - **N runs per query, first discarded as warm-up, median reported.** Min and max
@@ -38,7 +38,7 @@ visible rather than quietly edited away afterwards.
   number.
 - **Wall clock and bytes scanned and files scanned.** The latter two come from
   the Spark SQL REST API (`/api/v1/applications/{id}/sql`), not from estimating
-  file sizes on disk — the question is what the engine actually touched after
+  file sizes on disk - the question is what the engine actually touched after
   pruning and skipping, not what exists.
 - **File count and average file size recorded per configuration**, because that
   is the mechanism compaction operates through and Q3's result should be
@@ -52,8 +52,8 @@ RAM rather than disk. Discarding the warm-up run and taking a median reduces
 this. It does not remove it.
 
 So: **wall clock here is indicative, bytes scanned is authoritative.** Bytes
-scanned is a property of the query plan and the file layout — it is what the
-engine decided it needed to read — and it does not move because something
+scanned is a property of the query plan and the file layout - it is what the
+engine decided it needed to read - and it does not move because something
 happened to be cached. Every timing in the results is reported alongside it.
 
 Where the two tell different stories, believe bytes scanned. If config D reads a
@@ -94,7 +94,7 @@ API, not from what is on disk.
 | D | C + ZORDER (`drug_key`, `reporter_country`) | 485 | 302.6 MB | 0.62 MB |
 | E | C + ZORDER (`product_ndc`, `reporter_country`) | 485 | 302.6 MB | 0.62 MB |
 
-### Q1 — one month, one drug
+### Q1 - one month, one drug
 
 | Config | Median | Bytes scanned | Files scanned |
 |---|---|---|---|
@@ -108,7 +108,7 @@ Partition pruning does essentially all the work: **176.2 MiB down to 11.1 MiB, a
 16x reduction in bytes read**, purely from B. Everything after that is
 rounding. Prediction correct.
 
-### Q2 — full history, one drug
+### Q2 - full history, one drug
 
 | Config | Median | Bytes scanned | Files scanned |
 |---|---|---|---|
@@ -138,7 +138,7 @@ bought 0.2% of bytes, and E was *slower* in wall clock (0.685 s vs 0.550 s). The
 skipped files were the small ones. At this table size and this query shape,
 Z-ordering is not worth its OPTIMIZE cost either way.
 
-### Q3 — full scan, group by month
+### Q3 - full scan, group by month
 
 | Config | Median | Bytes scanned | Files scanned |
 |---|---|---|---|

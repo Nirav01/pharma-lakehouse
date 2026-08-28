@@ -22,11 +22,15 @@ distributed work, dbt owns the SQL modelling, testing and lineage on top.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pendulum
 from airflow.decorators import dag
 from airflow.operators.bash import BashOperator
 
-REPO = "/mnt/c/Nirav/Personal_project/pharma-lakehouse-build"
+# Derived from this file's own location rather than hardcoded, so the DAGs
+# work from any checkout: airflow/dags/<file> -> parents[2] is the repo root.
+REPO = str(Path(__file__).resolve().parents[2])
 RUN = f"cd {REPO} && source scripts/env.sh &&"
 
 DEFAULT_ARGS = {

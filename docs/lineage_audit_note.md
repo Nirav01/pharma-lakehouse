@@ -32,7 +32,7 @@ that file has not changed since.
 `_row_hash` sits alongside it: a SHA-256 over the business columns of each
 bronze row. It detects the same file being loaded twice regardless of any
 declared business key, which is a different question from "is this adverse event
-case a duplicate" — and I wanted both answerable.
+case a duplicate" - and I wanted both answerable.
 
 `_batch_id` identifies the pipeline invocation. Combined with `_load_ts` it
 answers "which run produced this row, and when".
@@ -46,7 +46,7 @@ HISTORY` returns that log as an ordered, immutable record: version, timestamp,
 operation, operation parameters, and the predicate for a partition-scoped
 overwrite.
 
-Mapped against the audit trail expectation in **21 CFR Part 11 §11.10(e)** —
+Mapped against the audit trail expectation in **21 CFR Part 11 §11.10(e)** -
 "use of secure, computer-generated, time-stamped audit trails to independently
 record the date and time of operator entries and actions that create, modify, or
 delete electronic records ... record changes shall not obscure previously
@@ -58,7 +58,7 @@ recorded information":
 | Time-stamped | Commit timestamp per version | none |
 | Records create / modify / delete | Operation and parameters per commit | none |
 | Does not obscure prior information | Prior versions remain readable via time travel | Until `VACUUM` removes the underlying files |
-| Independently recorded | — | **No operator identity.** The log records *what* happened, never *who*. |
+| Independently recorded | - | **No operator identity.** The log records *what* happened, never *who*. |
 
 Those last two are real gaps, not quibbles.
 
@@ -94,25 +94,25 @@ an action to a person is not an audit trail in the Part 11 sense.
 
 ## 3. Where the design supports ALCOA+
 
-- **Attributable** — partial. Every row carries `_batch_id`, `_source_file` and
+- **Attributable** - partial. Every row carries `_batch_id`, `_source_file` and
   `_file_hash`, so it is attributable to a *run and a source*. It is not
   attributable to a *person*, which is what the principle actually asks for.
-- **Legible** — the data dictionary gives every gold column a grain statement,
+- **Legible** - the data dictionary gives every gold column a grain statement,
   a source column and the transformation applied.
-- **Contemporaneous** — `_load_ts` is set at load time by the engine, and the
+- **Contemporaneous** - `_load_ts` is set at load time by the engine, and the
   manifest records the download timestamp from the moment the bytes arrived.
-- **Original** — bronze is immutable and lands everything as strings with
+- **Original** - bronze is immutable and lands everything as strings with
   nothing dropped, including rows the parser could not handle. The original is
   preserved, so every downstream decision can be re-derived rather than redone.
-- **Accurate** — twelve enforced rules with results retained in an append-only
+- **Accurate** - twelve enforced rules with results retained in an append-only
   `dq_results` table, and defect injection tests proving the rules actually
   catch what they claim to.
-- **Complete** — nothing is filtered out silently. Unmatched drug names resolve
+- **Complete** - nothing is filtered out silently. Unmatched drug names resolve
   to an unknown member rather than disappearing, and corrupt records are counted
   rather than dropped.
-- **Consistent** — the session is pinned to UTC and transforms are deterministic
+- **Consistent** - the session is pinned to UTC and transforms are deterministic
   and partition-scoped, so a rerun produces the same output.
-- **Enduring / Available** — Delta on disk with a transaction log, readable by
+- **Enduring / Available** - Delta on disk with a transaction log, readable by
   anything that speaks Delta.
 
 ---

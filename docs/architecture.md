@@ -113,7 +113,7 @@ session, because a config that drifts between jobs makes the benchmark
 meaningless and makes a failure impossible to attribute.
 
 - `spark.sql.shuffle.partitions=64`. The default is 200, which is wrong for a
-  single machine — it produces tiny files and inflates task overhead. This box
+  single machine - it produces tiny files and inflates task overhead. This box
   has 16 cores, so 64 is 4 per core.
 - `spark.driver.memory=8g`, inside an 11 GB WSL cap set in `.wslconfig`. WSL
   defaults to half of host RAM, which was 7 GB and not enough headroom.

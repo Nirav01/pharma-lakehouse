@@ -4,6 +4,13 @@ config-version: 2
 
 profile: pharma_lakehouse
 
+flags:
+  # dbt stamps an anonymous-usage uuid into manifest.json, and docs/dbt/ is
+  # committed so the docs are readable without running anything. That uuid
+  # identifies the machine rather than the project and has no business in
+  # version control - .user.yml is gitignored for the same reason.
+  send_anonymous_usage_stats: false
+
 model-paths: ["models"]
 test-paths: ["tests"]
 macro-paths: ["macros"]

@@ -80,17 +80,17 @@ in a document. A grain statement nobody tests is a comment.
 | `date_key` | int | FK to `dim_date` | derived | `yyyyMMdd` of `event_date`, `-1` if none | no |
 | `drug_key_resolution` | string | How `drug_key` was chosen | derived | `as_of_event_date` / `current_version_fallback` / `unmatched` | no |
 | `match_method` | string | Which rung of the matching ladder resolved the name | `drug_name_map` | see below | no |
-| `product_ndc` | string | Resolved NDC product code | `drug_name_map` | — | yes |
+| `product_ndc` | string | Resolved NDC product code | `drug_name_map` | - | yes |
 | `drugname` | string | Raw reporter free text, preserved verbatim | `DRUG.drugname` | none | yes |
 | `prod_ai` | string | Active ingredient as reported | `DRUG.prod_ai` | none | yes |
-| `role_cod` | string | PS / SS / C / I — suspect, concomitant, interacting | `DRUG.role_cod` | none | yes |
+| `role_cod` | string | PS / SS / C / I - suspect, concomitant, interacting | `DRUG.role_cod` | none | yes |
 | `event_date` | date | Event date, only where precision allows | `DEMO.event_dt` | see date handling | **yes** |
 | `event_date_precision` | string | `day` / `month` / `year` / `unknown` | `DEMO.event_dt` | inferred from string length | no |
 | `event_month` | string | `yyyy-MM`, or `unknown` | derived | partition key | no |
 | `reporter_country` | string | Country of the reporter | `DEMO.reporter_country` | trim, upper | yes |
 | `sex`, `age`, `age_cod` | string, double, string | Patient demographics as reported | `DEMO` | trim, upper, cast | yes |
 | `is_serious` | boolean | Any outcome in DE, LT, HO, DS, CA, RI | `OUTC.outc_cod` | see below | no |
-| `is_death` | boolean | Outcome includes DE | `OUTC.outc_cod` | — | no |
+| `is_death` | boolean | Outcome includes DE | `OUTC.outc_cod` | - | no |
 | `outcome_codes` | array<string\> | All outcome codes on the case version | `OUTC` | collect_set, sorted | yes |
 | `reaction_count` | bigint | Number of reactions on the case version | `REAC` | count | yes |
 | `routes` | array<string\> | Every route reported for this drug | `DRUG.route` | collect_set over collapsed regimens | yes |
@@ -104,7 +104,7 @@ codes that carry clinical meaning are the six named above.
 
 **`drug_key_resolution` exists so the SCD2 join is auditable.** An event with no
 resolvable date cannot be matched to a validity window, so it falls back to the
-current version. That fallback is recorded per row rather than hidden — silently
+current version. That fallback is recorded per row rather than hidden - silently
 using the current version for everything would defeat the point of building a
 type 2 dimension at all.
 
@@ -133,8 +133,8 @@ is `9999-12-31`.
 
 | Column | Type | Description | Tracked? |
 |---|---|---|---|
-| `drug_key` | bigint | Surrogate, unique per *version* | — |
-| `product_ndc` | string | Durable natural key, stable across versions | — |
+| `drug_key` | bigint | Surrogate, unique per *version* | - |
+| `product_ndc` | string | Durable natural key, stable across versions | - |
 | `brand_name` | string | Brand name | **yes** |
 | `generic_name` | string | Generic name | **yes** |
 | `labeler_name` | string | Labeler, usually the manufacturer | **yes** |
@@ -143,11 +143,11 @@ is `9999-12-31`.
 | `marketing_category` | string | NDA, ANDA, OTC monograph | **yes** |
 | `marketing_end_date` | string | Present only once marketing has stopped | **yes** |
 | `product_type`, `application_number`, `marketing_start_date`, `rxcui` | string | Carried, not tracked | no |
-| `attr_hash` | string | SHA-256 over the tracked attributes | — |
-| `valid_from`, `valid_to` | date | Half-open validity interval | — |
-| `is_current` | boolean | True for the live version | — |
+| `attr_hash` | string | SHA-256 over the tracked attributes | - |
+| `valid_from`, `valid_to` | date | Half-open validity interval | - |
+| `is_current` | boolean | True for the live version | - |
 
-`product_ndc` is **not** unique in the source — 137,468 NDC rows carry 135,042
+`product_ndc` is **not** unique in the source - 137,468 NDC rows carry 135,042
 distinct NDCs, because a product can have several SPL labelling versions. One is
 chosen per NDC, ordered by `spl_id` descending, so the choice is deterministic
 and the dimension is reproducible.
@@ -180,7 +180,7 @@ salts merges "metoprolol tartrate" and "metoprolol succinate", which are
 genuinely different products, so it must never pre-empt an exact match.
 
 `candidate_count` records how many NDC products shared the matched name. A
-single brand maps to many NDC products — pack sizes, strengths, repackagers —
+single brand maps to many NDC products - pack sizes, strengths, repackagers -
 and free text cannot identify which, so one representative is chosen by earliest
 marketing start date. The ambiguity is recorded rather than discarded.
 
@@ -189,7 +189,7 @@ marketing start date. The ambiguity is recorded rather than discarded.
 ## Suppression in Part D
 
 `tot_benes` is blank wherever the beneficiary count is between 1 and 10. That is
-CMS disclosure control protecting patient privacy — the data working correctly,
+CMS disclosure control protecting patient privacy - the data working correctly,
 not missing data.
 
 `benes_suppressed` makes this explicit as a boolean rather than leaving a null
